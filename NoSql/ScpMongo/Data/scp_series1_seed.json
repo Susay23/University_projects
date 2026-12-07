@@ -1,5 +1,12 @@
 [
   {
+    "item_number": "SCP-001",
+    "number": 1,
+    "name": "SCP-001 Proposals",
+    "object_class": null,
+    "source_url": "https://scp-wiki.wikidot.com/scp-001"
+  },
+  {
     "item_number": "SCP-002",
     "number": 2,
     "name": "The \"Living\" Room",

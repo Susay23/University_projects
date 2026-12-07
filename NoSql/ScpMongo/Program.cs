@@ -53,6 +53,10 @@ public class Program
                     case 11: DeleteByClass(repo); break;
                     case 12: DeleteAll(repo); break;
                     case 13: Stats(repo); break;
+                    case 14: ListProposals(repo); break;
+                    case 15: AddProposal(repo); break;
+                    case 16: RemoveProposal(repo); break;
+                    case 17: SearchProposals(repo); break;
                     case 0: Console.WriteLine("👋 Tạm biệt!"); break;
                     default: Console.WriteLine("⚠️ Lựa chọn không hợp lệ!"); break;
                 }
@@ -72,9 +76,9 @@ public class Program
         Console.WriteLine();
         Console.WriteLine("====== SCP CONSOLE APP (MongoDB) ======");
         Console.WriteLine(" 1. Thêm SCP mới");
-        Console.WriteLine(" 2. Nạp dữ liệu mẫu từ file JSON (SCP-002 → SCP-040)");
+        Console.WriteLine(" 2. Nạp dữ liệu mẫu từ file JSON (SCP-001 → SCP-099)");
         Console.WriteLine(" 3. Xem tất cả");
-        Console.WriteLine(" 4. Tìm theo mã (vd: 5 hoặc SCP-005)");
+        Console.WriteLine(" 4. Tìm theo mã (vd: 5 hoặc SCP-005; SCP-001 hiện kèm bản đề xuất)");
         Console.WriteLine(" 5. Tìm theo tên (chứa từ khóa)");
         Console.WriteLine(" 6. Lọc theo phân loại (Safe / Euclid / Keter ...)");
         Console.WriteLine(" 7. Liệt kê SCP chưa có phân loại");
@@ -84,6 +88,10 @@ public class Program
         Console.WriteLine("11. Xóa theo phân loại");
         Console.WriteLine("12. Xóa toàn bộ");
         Console.WriteLine("13. Thống kê số lượng theo phân loại");
+        Console.WriteLine("14. Xem SCP kèm bản đề xuất (nối 2 collection bằng $lookup)");
+        Console.WriteLine("15. Thêm bản đề xuất cho một SCP");
+        Console.WriteLine("16. Xóa bản đề xuất (theo tiêu đề)");
+        Console.WriteLine("17. Tìm bản đề xuất theo tiêu đề / bút danh");
         Console.WriteLine(" 0. Thoát");
     }
 
@@ -93,6 +101,15 @@ public class Program
     {
         var item = ReadItemNumber("Mã SCP (vd: 41 hoặc SCP-041): ");
         if (item == null) return;
+
+        // SCP-001 là mục đặc biệt (có nhiều bản đề xuất). Nếu đã có sẵn thì hiện luôn như menu 14
+        // thay vì đi tiếp vào bước nhập tên. SCP khác vẫn thêm bình thường.
+        if ((item == "SCP-001" || repo.CountProposals(item) > 0) && ShowWithProposals(repo, item))
+        {
+            Console.WriteLine($"ℹ️ {item} đã có sẵn nên không thêm mới. Muốn thêm bản đề xuất, dùng menu 15.");
+            return;
+        }
+
         var name = ReadRequired("Tên: ");
         Console.Write("Phân loại (Enter để bỏ trống): ");
         var cls = Console.ReadLine()?.Trim();
@@ -111,26 +128,43 @@ public class Program
 
     private static void ImportSeed(ScpRepository repo)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Data", "scp_series1_seed.json");
-        if (!File.Exists(path))
+        var dir = Path.Combine(AppContext.BaseDirectory, "Data");
+        var scpPath = Path.Combine(dir, "scp_series1_seed.json");
+        var proposalPath = Path.Combine(dir, "scp001_proposals_seed.json");
+        if (!File.Exists(scpPath))
         {
-            Console.WriteLine("❌ Không tìm thấy file: " + path);
+            Console.WriteLine("❌ Không tìm thấy file: " + scpPath);
             return;
         }
 
-        var json = File.ReadAllText(path, Encoding.UTF8);
-        var items = JsonSerializer.Deserialize<List<Scp>>(json) ?? new List<Scp>();
+        var items = JsonSerializer.Deserialize<List<Scp>>(File.ReadAllText(scpPath, Encoding.UTF8)) ?? new List<Scp>();
         var inserted = repo.AddMany(items);
         Console.WriteLine($"✅ Đã nạp {inserted}/{items.Count} SCP (các mã đã tồn tại sẽ được bỏ qua).");
+
+        // Collection thứ hai: các bản đề xuất của SCP-001 (nạp sau để SCP cha đã có sẵn)
+        if (!File.Exists(proposalPath))
+        {
+            Console.WriteLine("⚠️ Không tìm thấy file bản đề xuất: " + proposalPath);
+            return;
+        }
+        var proposals = JsonSerializer.Deserialize<List<ScpProposal>>(File.ReadAllText(proposalPath, Encoding.UTF8))
+                        ?? new List<ScpProposal>();
+        var insertedProposals = repo.AddManyProposals(proposals);
+        Console.WriteLine($"✅ Đã nạp {insertedProposals}/{proposals.Count} bản đề xuất.");
     }
 
     private static void FindOne(ScpRepository repo)
     {
         var item = ReadItemNumber("Mã SCP cần tìm: ");
         if (item == null) return;
+
+        // SCP có bản đề xuất (hiện chỉ có SCP-001) thì hiện kèm danh sách như menu 14.
+        // SCP khác hiện thông tin như bình thường.
+        if (repo.CountProposals(item) > 0 && ShowWithProposals(repo, item)) return;
+
         var scp = repo.FindByItemNumber(item);
-        if (scp == null) Console.WriteLine($"⚠️ Không có {item}.");
-        else PrintDetail(scp);
+        if (scp == null) { Console.WriteLine($"⚠️ Không có {item}."); return; }
+        PrintDetail(scp);
     }
 
     private static void SearchName(ScpRepository repo)
@@ -165,7 +199,8 @@ public class Program
     {
         var item = ReadItemNumber("Mã SCP cần xóa: ");
         if (item == null) return;
-        if (!Confirm($"Xóa {item}?")) return;
+        var n = repo.CountProposals(item);
+        if (!Confirm(n > 0 ? $"Xóa {item} và {n} bản đề xuất liên quan?" : $"Xóa {item}?")) return;
         Console.WriteLine(repo.DeleteByItemNumber(item) ? $"🗑️ Đã xóa {item}" : $"⚠️ Không có {item}.");
     }
 
@@ -195,6 +230,83 @@ public class Program
         foreach (var (cls, count) in rows)
             Console.WriteLine($"  {cls,-22} {count}");
     }
+
+    // ===================== BẢN ĐỀ XUẤT (collection scp_proposals) =====================
+
+    private static void ListProposals(ScpRepository repo)
+    {
+        var item = ReadItemNumber("Mã SCP (vd: 1 để xem SCP-001 kèm các bản đề xuất): ");
+        if (item == null) return;
+        if (!ShowWithProposals(repo, item))
+            Console.WriteLine($"⚠️ Không có {item}.");
+    }
+
+    /// <summary>Hiện một SCP kèm các bản đề xuất ($lookup nối 2 collection). Trả về false nếu không có SCP đó.</summary>
+    private static bool ShowWithProposals(ScpRepository repo, string item)
+    {
+        var result = repo.FindWithProposals(item);
+        if (result == null) return false;
+
+        Console.WriteLine($"{result.ItemNumber} - {result.Name} ({result.ObjectClass ?? "chưa có phân loại"})");
+        PrintProposals(result.Proposals);
+        return true;
+    }
+
+    private static void AddProposal(ScpRepository repo)
+    {
+        var item = ReadItemNumber("Mã SCP cần thêm bản đề xuất (vd: 1): ");
+        if (item == null) return;
+        var title = ReadRequired("Tiêu đề bản đề xuất: ");
+        Console.Write("Bút danh / tác giả (Enter để bỏ trống): ");
+        var author = NullIfBlank(Console.ReadLine());
+        Console.Write("Link (Enter để bỏ trống): ");
+        var url = NullIfBlank(Console.ReadLine());
+
+        var proposal = new ScpProposal { ItemNumber = item, Title = title, CodeName = author, SourceUrl = url };
+        switch (repo.AddProposal(proposal))
+        {
+            case AddProposalResult.Added:
+                Console.WriteLine($"✅ Đã thêm bản đề xuất cho {item}");
+                break;
+            case AddProposalResult.ParentNotFound:
+                Console.WriteLine($"⚠️ Không có {item}, hãy thêm SCP đó trước.");
+                break;
+            case AddProposalResult.Duplicate:
+                Console.WriteLine("⚠️ Đã có bản đề xuất cùng tiêu đề, không thêm.");
+                break;
+        }
+    }
+
+    private static void RemoveProposal(ScpRepository repo)
+    {
+        var item = ReadItemNumber("Mã SCP (vd: 1): ");
+        if (item == null) return;
+        var title = ReadRequired("Tiêu đề bản đề xuất cần xóa (gõ đúng nguyên văn): ");
+        if (!Confirm($"Xóa bản đề xuất '{title}' của {item}?")) return;
+        Console.WriteLine(repo.RemoveProposal(item, title)
+            ? "🗑️ Đã xóa bản đề xuất."
+            : "⚠️ Không tìm thấy bản đề xuất có tiêu đề đó.");
+    }
+
+    private static void SearchProposals(ScpRepository repo)
+    {
+        var keyword = ReadRequired("Từ khóa (tiêu đề hoặc bút danh): ");
+        var found = repo.SearchProposals(keyword);
+        if (found.Count == 0) { Console.WriteLine("(không có kết quả)"); return; }
+        foreach (var p in found)
+            Console.WriteLine($"{p.ItemNumber}: {p.Title}  —  {p.CodeName ?? "(không rõ)"}");
+        Console.WriteLine($"Tổng: {found.Count}");
+    }
+
+    private static void PrintProposals(List<ScpProposal> list)
+    {
+        if (list.Count == 0) { Console.WriteLine("(không có bản đề xuất)"); return; }
+        for (var i = 0; i < list.Count; i++)
+            Console.WriteLine($"{i + 1,3}. {list[i].Title}  —  {list[i].CodeName ?? "(không rõ)"}");
+        Console.WriteLine($"Tổng: {list.Count} bản đề xuất");
+    }
+
+    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     // ===================== HIỂN THỊ =====================
 

@@ -34,4 +34,7 @@ public class Scp
     [BsonElement("source_url")]
     [JsonPropertyName("source_url")]
     public string? SourceUrl { get; set; }            // link wiki (ghi nguồn, giấy phép CC BY-SA 3.0)
+
+    // Các bản đề xuất của SCP-001 nằm ở collection riêng "scp_proposals" (xem ScpProposal.cs),
+    // nối với document này qua item_number nên ở đây không có trường nào cho chúng.
 }
